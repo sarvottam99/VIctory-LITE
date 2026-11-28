@@ -21,6 +21,10 @@ use super::xasync::{E_INVALIDARG, E_NOTIMPL};
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
 
+#[cfg(any(windows, test))]
+#[path = "mnk.rs"]
+mod mnk;
+
 /// The documented errors.
 pub const DEVICE_DISCONNECTED: HRESULT = 0x838A_0001_u32 as i32;
 pub const DEVICE_NOT_FOUND: HRESULT = 0x838A_0002_u32 as i32;
@@ -209,26 +213,27 @@ impl MouseLook {
 #[derive(Default)]
 struct MouseButtons {
     seeded: bool,
-    prev: [bool; 3],
-    captured: [bool; 3],
+    prev: [bool; 5],
+    captured: [bool; 5],
 }
 
 #[cfg(any(windows, test))]
 impl MouseButtons {
     fn reset(&mut self) {
         self.seeded = false;
-        self.prev = [false; 3];
-        self.captured = [false; 3];
+        self.prev = [false; 5];
+        self.captured = [false; 5];
     }
 
-    fn update(&mut self, down: [bool; 3], eligible: bool) -> [bool; 3] {
+    fn update(&mut self, down: [bool; 5], eligible: bool) -> [bool; 5] {
         if !self.seeded {
             self.seeded = true;
             self.prev = down;
-            self.captured = [false; 3];
+            self.captured = [false; 5];
             return self.captured;
         }
-        for ((&is_down, prev), captured) in down.iter().zip(&mut self.prev).zip(&mut self.captured) {
+        for ((&is_down, prev), captured) in down.iter().zip(&mut self.prev).zip(&mut self.captured)
+        {
             if !is_down {
                 *captured = false;
             } else if !*prev && eligible {
@@ -280,7 +285,16 @@ trait Source: Send {
 }
 
 fn fallback(keys: &[KeyState]) -> PadState {
-    fallback_for(keys, gta_kbm())
+    let gta = gta_kbm();
+
+    #[cfg(any(windows, test))]
+    if gta {
+        if let Some(pad) = mnk::keyboard_pad(keys) {
+            return pad;
+        }
+    }
+
+    fallback_for(keys, gta)
 }
 
 fn fallback_for(keys: &[KeyState], gta: bool) -> PadState {
@@ -1535,8 +1549,15 @@ mod host {
                     }
                 };
                 if self.mouse_locked {
-                    self.mouse_look
-                        .step(dx, dy, dt, mouse_sens(), mouse_invert_y())
+                    self.mouse_look.step(
+                            dx,
+                            dy,
+                            dt,
+                            super::mnk::sensitivity()
+                                .map(|value| mouse_sens() * (value / 0.135))
+                                .unwrap_or_else(mouse_sens),
+                            mouse_invert_y(),
+                        )
                 } else {
                     (0.0, 0.0)
                 }
@@ -1547,24 +1568,39 @@ mod host {
 
             let in_client =
                 (c_left..c_right).contains(&pos.x) && (c_top..c_bottom).contains(&pos.y);
-            let [lmb, rmb, mmb] = self.mouse_buttons.update(
-                [key_down(0x01), key_down(0x02), key_down(0x04)],
+            let captured = self.mouse_buttons.update(
+                [
+                    key_down(0x01),
+                    key_down(0x02),
+                    key_down(0x04),
+                    key_down(0x05),
+                    key_down(0x06),
+                ],
                 self.mouse_locked || in_client,
             );
+
             let mut pad = PadState {
                 right_x,
                 right_y,
                 ..Default::default()
             };
-            if lmb {
-                pad.right_trigger = 1.0; // LMB: Shoot / Attack / Gas (RT)
+
+            if let Some(mapped) = super::mnk::mouse_pad(&captured) {
+                pad = merged(pad, mapped);
+            } else {
+                let [lmb, rmb, mmb, _, _] = captured;
+
+                if lmb {
+                    pad.right_trigger = 1.0;
+                }
+                if rmb {
+                    pad.left_trigger = 1.0;
+                }
+                if mmb {
+                    pad.buttons |= RIGHT_STICK;
+                }
             }
-            if rmb {
-                pad.left_trigger = 1.0; // RMB: Aim / Brake-Reverse (LT)
-            }
-            if mmb {
-                pad.buttons |= RIGHT_STICK; // MMB: Look behind / Special (R3)
-            }
+
             pad
         }
     }

@@ -148,6 +148,19 @@ if not defined VICTORY_WC_NO_BACK_MIN_KB set "VICTORY_WC_NO_BACK_MIN_KB=1024"
 if not defined VICTORY_THIN set "VICTORY_THIN=1"
 if not defined VICTORY_JOIN_PARTS set "VICTORY_JOIN_PARTS=8"
 if not defined VICTORY_PORT_CONSTANTS set "VICTORY_PORT_CONSTANTS=1"
+rem --- Configurable keyboard and mouse bindings ---
+if not defined VICTORY_MNK_BINDINGS set "VICTORY_MNK_BINDINGS=%LOCALAPPDATA%\VIctory\bindings.ini"
+for %%D in ("%VICTORY_MNK_BINDINGS%") do if not exist "%%~dpD" mkdir "%%~dpD"
+
+if not exist "%VICTORY_MNK_BINDINGS%" (
+  if exist "%~dp0bindings.ini" copy /Y "%~dp0bindings.ini" "%VICTORY_MNK_BINDINGS%" >nul
+)
+
+if not exist "%VICTORY_MNK_BINDINGS%" (
+  echo [ERROR] Could not create or find the keyboard bindings file. 1>&2
+  pause
+  exit /b 2
+)
 if not defined VICTORY_KBM_GTA set "VICTORY_KBM_GTA=1"
 if not defined VICTORY_HELPER_PRIORITY set "VICTORY_HELPER_PRIORITY=1"
 if not defined VICTORY_RAW_VIEW_CLAMP set "VICTORY_RAW_VIEW_CLAMP=1"
