@@ -20,6 +20,8 @@ jobs:
 
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        with:
+          build-warnings: warn
 
       - name: Test keyboard and mouse bindings
         run: cargo test --locked -p victory-hle
